@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install core dependencies
+        run: pip install numpy pandas scipy scikit-learn
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Repository hygiene, syntax, and link checks
+        run: |
+          python - << 'EOF'
+          import ast, json, re, pathlib, sys
+          root = pathlib.Path(".")
+          errors = []
+          forbidden = {"train.csv", "test.csv", "sample_submission.csv", "kaggle.json", "submission.csv"}
+          for p in sorted(root.rglob("*")):
+              if not p.is_file() or ".git" in p.parts:
+                  continue
+              if p.name in forbidden or p.suffix in {".zip", ".pkl", ".joblib", ".pt", ".pth", ".key", ".pem"}:
+                  errors.append(f"Forbidden file: {p}")
+              if p.suffix == ".py":
+                  try:
+                      ast.parse(p.read_text(encoding="utf-8"))
+                  except SyntaxError as e:
+                      errors.append(f"Syntax error in {p}: {e}")
+              if p.suffix == ".ipynb":
+                  nb = json.loads(p.read_text(encoding="utf-8"))
+                  for i, c in enumerate(nb["cells"]):
+                      if c["cell_type"] == "code":
+                          if c.get("outputs") or c.get("execution_count") is not None:
+                              errors.append(f"Dirty notebook cell {i} in {p}")
+                          try:
+                              ast.parse("".join(c["source"]))
+                          except SyntaxError as e:
+                              errors.append(f"Syntax error in {p} cell {i}: {e}")
+              if p.suffix not in {".png", ".jpg", ".yml", ".yaml"} and p.name != "CONTRIBUTING.md":
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  if "/Users/" in txt:
+                      errors.append(f"Hardcoded /Users/ path in {p}")
+                  if "file://" in txt:
+                      errors.append(f"Hardcoded file:// URI in {p}")
+          readme = (root / "README.md").read_text(encoding="utf-8")
+          for m in re.finditer(r"!\[[^\]]*\]\(([^)]+)\)", readme):
+              url = m.group(1)
+              if url.startswith("https://"):
+                  if "(" in url or ")" in url:
+                      errors.append(f"Unescaped parens in badge URL: {url}")
+              else:
+                  target = root / url
+                  if not target.exists() or target.stat().st_size == 0:
+                      errors.append(f"Missing image asset: {url}")
+          if errors:
+              print("FAILED:", *errors, sep="\n  - ")
+              sys.exit(1)
+          print("All hygiene, syntax, notebook-output, and README-link checks passed!")
+          EOF

@@ -213,7 +213,138 @@ def plot_event_fraction_by_time():
     print("Saved", out)
 
 
+def plot_top_predictors_forest():
+    # Exact Top 16 standardized ElasticNetCox coefficients & fold selection freq (50 folds)
+    predictors = [
+        ("METALOC4 (liver met proxy)",       +0.1142, 100.0),
+        ("liver_x_n_sites (interaction)",    +0.0726, 100.0),
+        ("HISTGRAD (tumor grade)",           +0.0702, 100.0),
+        ("pr_last_end_day (recent rad)",     +0.0565, 100.0),
+        ("AGEGROUP (older = lower risk)",    -0.0494, 100.0),
+        ("META (metastatic flag)",           +0.0459,  98.0),
+        ("RECSTATUS2 (PR+ proxy)",           -0.0434,  98.0),
+        ("log_CMCOUNT (comed burden)",       +0.0430, 100.0),
+        ("STAGEINITDAY (recent diag)",       +0.0420, 100.0),
+        ("ecog_ECOG_max (worst ECOG)",       +0.0416, 100.0),
+        ("ps_log_days_since_last (surgery)", +0.0392,  94.0),
+        ("pm_log_days_since_last_end (TFI)", -0.0339,  94.0),
+        ("ps_last_day (recent surgery)",     +0.0326,  96.0),
+        ("pm_reas_1 (prior stop reason 1)",  +0.0325,  86.0),
+        ("RECSTATUS3 (ER+ proxy)",           -0.0319,  86.0),
+        ("ecog_worsened (ECOG delta > 0)",   +0.0306,  80.0),
+    ]
+    # Reverse so strongest sits on top
+    predictors = predictors[::-1]
+    labels = [p[0] for p in predictors]
+    coefs = np.array([p[1] for p in predictors])
+    freqs = np.array([p[2] for p in predictors])
+    colors = ["#DC2626" if c > 0 else "#0284C7" for c in coefs]
+
+    fig, ax = plt.subplots(figsize=(10.2, 6.4), dpi=180)
+    y = np.arange(len(labels))
+    ax.barh(y, coefs, height=0.66, color=colors, alpha=0.90, edgecolor="#FFFFFF", linewidth=0.7, zorder=3)
+    ax.axvline(0.0, color="#334155", linewidth=1.2, zorder=4)
+
+    for yi, c, f in zip(y, coefs, freqs):
+        if c >= 0:
+            ax.text(c + 0.0025, yi, f"{c:+.4f}  ({f:.0f}% folds)", va="center", ha="left", fontsize=8.0, color="#1E293B")
+        else:
+            ax.text(c - 0.0025, yi, f"{c:+.4f}  ({f:.0f}% folds)", va="center", ha="right", fontsize=8.0, color="#1E293B")
+
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels, fontsize=8.9)
+    ax.set_xlim(-0.098, 0.165)
+    ax.set_xlabel("Mean Standardized ElasticNetCox Coefficient (50 Folds)")
+    ax.set_title("Top 16 Most Stable Predictors Across 50 CV Folds (Association, Not Causation)", pad=12)
+    ax.grid(axis="x", zorder=0)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    from matplotlib.patches import Patch
+    handles = [
+        Patch(facecolor="#DC2626", alpha=0.90, label="Higher risk (earlier progression)"),
+        Patch(facecolor="#0284C7", alpha=0.90, label="Lower risk (longer progression-free time)"),
+    ]
+    ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1", fontsize=8.8)
+    ax.set_title("Top 16 Most Stable Predictors Across 50 CV Folds (Association, Not Causation)", pad=32)
+    fig.text(
+        0.015, 0.01,
+        "Selection frequency = % of 50 CV folds where |standardized coef| > 0.02. Associations reflect Day 0–99 records only, not causal effects.",
+        fontsize=7.6, color="#64748B",
+    )
+    plt.tight_layout(rect=[0, 0.03, 1, 1])
+    out = ASSETS / "top_predictors_forest.png"
+    fig.savefig(out, dpi=180)
+    plt.close(fig)
+    print("Saved", out)
+
+
+def plot_domain_shift_stress_tests():
+    # Exact verified numbers from Phase 7 stress tests (task-64)
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(11.2, 4.9), dpi=180, gridspec_kw={"width_ratios": [1.35, 1.0]}
+    )
+
+    # Panel A: Perturbation stress tests (Clean vs Stressed, 10 folds)
+    scenarios = ["S1: Mask ECG\nQRS/PR (ST1 exact)", "S2: Thin 50%\nPost-Bsl Visits", "S3: Hide 40%\nPrior History"]
+    pick_a_clean = np.array([0.64189, 0.64189, 0.64189])
+    pick_a_stress = np.array([0.64189, 0.64279, 0.62444])
+    pick_b_stress = np.array([0.63838, 0.63950, 0.62250])
+
+    x = np.arange(len(scenarios))
+    w = 0.25
+    ax1.bar(x - w, pick_a_clean, width=w, color="#94A3B8", edgecolor="#FFFFFF", label="Pick A Clean (0.64189)", zorder=3)
+    ax1.bar(x,     pick_a_stress, width=w, color="#0EA5E9", edgecolor="#FFFFFF", label="Pick A Stressed", zorder=3)
+    ax1.bar(x + w, pick_b_stress, width=w, color="#10B981", edgecolor="#FFFFFF", label="Pick B Stressed (Shift-Robust)", zorder=3)
+    ax1.axhline(0.62067, color="#DC2626", linestyle="--", linewidth=1.1, label="Baseline Clean (0.62067)", zorder=2)
+
+    for i in range(len(x)):
+        d = pick_a_stress[i] - pick_a_clean[i]
+        ax1.text(x[i], pick_a_stress[i] + 0.0018, f"{pick_a_stress[i]:.4f}\n({d:+.4f})", ha="center", va="bottom", fontsize=7.6, fontweight="bold", color="#0369A1")
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(scenarios, fontsize=8.8)
+    ax1.set_ylim(0.600, 0.658)
+    ax1.set_ylabel("Harrell's C-index (10-fold stress eval)")
+    ax1.set_title("A. Synthetic STUDYTYPE=1 Stress Tests", pad=10, fontsize=11.5)
+    ax1.grid(axis="y", zorder=0)
+    ax1.spines["top"].set_visible(False)
+    ax1.spines["right"].set_visible(False)
+    ax1.legend(loc="lower left", frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1", fontsize=7.8)
+
+    # Panel B: S4 Cross-Arm Treatment Transfer
+    arms = ["THERAPY2 → THERAPY1\n(n_tr=861, n_va=238)", "THERAPY1 → THERAPY2\n(n_tr=238, n_va=861)"]
+    pb_s4 = np.array([0.6649, 0.6254])
+    pa_s4 = np.array([0.6708, 0.6302])
+    xb = np.arange(len(arms))
+    wb = 0.30
+    ax2.bar(xb - wb / 2, pb_s4, width=wb, color="#10B981", edgecolor="#FFFFFF", label="Pick B (Shift-Robust)", zorder=3)
+    ax2.bar(xb + wb / 2, pa_s4, width=wb, color="#0EA5E9", edgecolor="#FFFFFF", label="Pick A (5-mod Ens)", zorder=3)
+    for i in range(len(xb)):
+        ax2.text(xb[i] - wb / 2, pb_s4[i] + 0.0025, f"{pb_s4[i]:.4f}", ha="center", va="bottom", fontsize=8.0, color="#065F46", fontweight="bold")
+        ax2.text(xb[i] + wb / 2, pa_s4[i] + 0.0025, f"{pa_s4[i]:.4f}", ha="center", va="bottom", fontsize=8.0, color="#0369A1", fontweight="bold")
+
+    ax2.set_xticks(xb)
+    ax2.set_xticklabels(arms, fontsize=8.6)
+    ax2.set_ylim(0.585, 0.692)
+    ax2.set_ylabel("Out-of-Arm C-index")
+    ax2.set_title("B. S4 Cross-Arm Therapy Transfer", pad=10, fontsize=11.5)
+    ax2.grid(axis="y", zorder=0)
+    ax2.spines["top"].set_visible(False)
+    ax2.spines["right"].set_visible(False)
+    ax2.legend(loc="upper right", frameon=True, facecolor="#FFFFFF", edgecolor="#CBD5E1", fontsize=8.0)
+
+    fig.suptitle("Domain-Shift Robustness Validation (Simulating Unseen Clinical-Trial Shifts)", fontsize=13, fontweight="bold", y=0.99)
+    plt.tight_layout(rect=[0, 0.02, 1, 0.94])
+    out = ASSETS / "domain_shift_stress_tests.png"
+    fig.savefig(out, dpi=180)
+    plt.close(fig)
+    print("Saved", out)
+
+
 if __name__ == "__main__":
     plot_cv_by_version()
     plot_cv_vs_public_lb()
     plot_event_fraction_by_time()
+    plot_top_predictors_forest()
+    plot_domain_shift_stress_tests()

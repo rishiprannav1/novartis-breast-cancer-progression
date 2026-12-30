@@ -1,0 +1,33 @@
+[project]
+name = "novartis-breast-cancer-progression"
+version = "1.0.0"
+description = "Leak-free Day-99 landmark survival-analysis pipeline (Cox PH, non-PH AFT, and domain-shift validation) for breast cancer progression risk ranking."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+authors = [{ name = "Rishi Prannav" }]
+keywords = [
+    "survival-analysis",
+    "breast-cancer",
+    "accelerated-failure-time",
+    "cox-regression",
+    "kaggle",
+    "healthcare-ml",
+]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "scikit-learn>=1.3",
+    "matplotlib>=3.7",
+    "joblib>=1.3",
+]
+
+[project.optional-dependencies]
+boosters = ["xgboost>=2.0", "catboost>=1.2"]
+research = ["torch>=2.1"]
+dev = ["pytest>=7.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
